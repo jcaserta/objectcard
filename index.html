@@ -3,7 +3,7 @@
 <style>
 *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#fff}
 .composition{position:relative;width:100vw;height:100vh;height:100svh;overflow:hidden;background:#fff}
-.composition img{position:absolute;display:block;max-width:none;object-fit:contain;transform-origin:center;mix-blend-mode:multiply;will-change:left,top,width,height,transform}
+.composition img{position:absolute;display:block;max-width:none;object-fit:contain;transform-origin:center;mix-blend-mode:multiply;will-change:left,top,width,height,transform;cursor:grab;touch-action:none;user-select:none;-webkit-user-drag:none}.composition img:active{cursor:grabbing}
 </style></head><body><main class="composition" aria-label="A responsive image composition"></main>
 <script>
 // Change this slug, or pass ?channel=another-channel in the URL.
@@ -37,18 +37,53 @@ function slots(n){const wide=innerWidth>=innerHeight*1.05,W=innerWidth,H=innerHe
  if(n===5)return[s(0,0,1/3,.5),s(1/3,0,1/3,.5),s(2/3,0,1/3,.5),s(1/6,.5,1/3,.5),s(.5,.5,1/3,.5)];
  return[s(0,0,1/3,.5),s(1/3,0,1/3,.5),s(2/3,0,1/3,.5),s(0,.5,1/3,.5),s(1/3,.5,1/3,.5),s(2/3,.5,1/3,.5)];}
 function rotate(x,y,a){const c=Math.cos(a),s=Math.sin(a);return[x*c-y*s,x*s+y*c];}
+function setTransform(item){item.img.style.transform="rotate("+item.rotation+"deg) scale("+item.shrink+")";}
+function addImageControls(item){
+ const img=item.img;let drag=null;
+ img.addEventListener("dragstart",event=>event.preventDefault());
+ img.addEventListener("pointerdown",event=>{
+  if(event.button!==undefined&&event.button!==0)return;
+  event.preventDefault();img.setPointerCapture(event.pointerId);
+  drag={x:event.clientX,y:event.clientY,left:parseFloat(img.style.left)||0,top:parseFloat(img.style.top)||0,moved:false};
+  img.style.cursor="grabbing";
+ });
+ img.addEventListener("pointermove",event=>{
+  if(!drag)return;
+  const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+  if(Math.abs(dx)+Math.abs(dy)>3)drag.moved=true;
+  if(drag.moved){img.style.left=drag.left+dx+"px";img.style.top=drag.top+dy+"px";}
+ });
+ const finish=event=>{
+  if(!drag)return;
+  if(!drag.moved){item.shrink*=event.altKey?1.05:.95;}
+  else{
+   const n=Math.min(targetCount(),loaded.length),ss=slots(n);
+   const cx=(parseFloat(img.style.left)||0)+(parseFloat(img.style.width)||0)/2;
+   const cy=(parseFloat(img.style.top)||0)+(parseFloat(img.style.height)||0)/2;
+   let target=0,best=Infinity;
+   ss.forEach((slot,index)=>{const dx=cx-(slot.x+slot.w/2),dy=cy-(slot.y+slot.h/2),distance=dx*dx+dy*dy;if(distance<best){best=distance;target=index;}});
+   const from=loaded.indexOf(item);
+   if(from>=0&&target!==from)[loaded[from],loaded[target]]=[loaded[target],loaded[from]];
+  }
+  drag=null;img.style.cursor="grab";
+  // Re-run the viewport layout after either interaction so the whole composition responds.
+  layout();
+ };
+ img.addEventListener("pointerup",finish);
+ img.addEventListener("pointercancel",()=>{drag=null;img.style.cursor="grab";});
+}
 function place(item,slot){const img=item.img,iw=img.naturalWidth,ih=img.naturalHeight,b=item.metrics.box,angles=[0,-6,6,-12,12,90,-90,180];let best=null;
  for(const deg of angles){const a=deg*Math.PI/180,corners=[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].map(p=>rotate((p[0]-.5)*iw,(p[1]-.5)*ih,a)),xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]),bw=Math.max(...xs)-Math.min(...xs),bh=Math.max(...ys)-Math.min(...ys),scale=Math.min(slot.w*.94/bw,slot.h*.94/bh),fill=(bw*scale/slot.w)*(bh*scale/slot.h),score=fill-Math.abs(deg)*.00015;if(!best||score>best.score)best={deg,a,xs,ys,bw,bh,scale,score};}
  const z=best,tx=slot.x+slot.w/2,ty=slot.y+slot.h/2;
  // Center the rotated visible-pixel bounds in the slot; fit guarantees they cannot cross its edges.
  const left=tx-(Math.min(...z.xs)+Math.max(...z.xs))*z.scale/2-iw*z.scale/2;
  const top=ty-(Math.min(...z.ys)+Math.max(...z.ys))*z.scale/2-ih*z.scale/2;
- img.style.width=iw*z.scale+"px";img.style.height=ih*z.scale+"px";img.style.left=left+"px";img.style.top=top+"px";img.style.transform="rotate("+z.deg+"deg)";}
+ img.style.width=iw*z.scale+"px";img.style.height=ih*z.scale+"px";img.style.left=left+"px";img.style.top=top+"px";item.rotation=z.deg;setTransform(item);}
 function layout(){const n=Math.min(targetCount(),loaded.length),ss=slots(n);loaded.forEach((item,i)=>{item.img.style.display=i<n?"block":"none";if(i<n)place(item,ss[i]);});}
 async function start(){try{
  const endpoint="https://api.are.na/v3/channels/"+encodeURIComponent(channelSlug)+"/contents?per=100",response=await fetch(endpoint,{headers:{Accept:"application/json"},cache:"no-store"});if(!response.ok)throw new Error("Are.na returned "+response.status);
  const result=await response.json(),blocks=(result.data||result.contents||[]).filter(b=>b.type==="Image"&&urlOf(b)).sort((a,b)=>(a.connection?.position||0)-(b.connection?.position||0)),selected=blocks.slice(0,6);
- const items=await Promise.all(selected.map(block=>new Promise(resolve=>{const img=new Image();img.alt="";img.onload=async()=>resolve({img:img,metrics:await inspect(img,block.id)});img.onerror=()=>resolve(null);img.src=urlOf(block);})));loaded.push(...items.filter(Boolean));loaded.forEach(item=>root.appendChild(item.img));layout();
+ const items=await Promise.all(selected.map(block=>new Promise(resolve=>{const img=new Image();img.alt="";img.onload=async()=>{const item={img:img,metrics:await inspect(img,block.id),shrink:1,rotation:0};addImageControls(item);resolve(item);};img.onerror=()=>resolve(null);img.src=urlOf(block);})));loaded.push(...items.filter(Boolean));loaded.forEach(item=>root.appendChild(item.img));layout();
  }catch(error){console.error("Could not load the Are.na channel:",error);}}
 addEventListener("resize",layout,{passive:true});start();
 </script></body></html>
