@@ -37,7 +37,7 @@ function slots(n){const wide=innerWidth>=innerHeight*1.05,W=innerWidth,H=innerHe
  if(n===5)return[s(0,0,1/3,.5),s(1/3,0,1/3,.5),s(2/3,0,1/3,.5),s(1/6,.5,1/3,.5),s(.5,.5,1/3,.5)];
  return[s(0,0,1/3,.5),s(1/3,0,1/3,.5),s(2/3,0,1/3,.5),s(0,.5,1/3,.5),s(1/3,.5,1/3,.5),s(2/3,.5,1/3,.5)];}
 function rotate(x,y,a){const c=Math.cos(a),s=Math.sin(a);return[x*c-y*s,x*s+y*c];}
-function setTransform(item){item.img.style.transform="rotate("+item.rotation+"deg) scale("+item.shrink+")";}
+function setTransform(item){item.img.style.transform="rotate("+(item.rotation+item.rotationAdjust)+"deg) scale("+item.shrink+")";}
 function addImageControls(item){
  const img=item.img;let drag=null;
  img.addEventListener("dragstart",event=>event.preventDefault());
@@ -50,23 +50,19 @@ function addImageControls(item){
  img.addEventListener("pointermove",event=>{
   if(!drag)return;
   const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
-  if(Math.abs(dx)+Math.abs(dy)>3)drag.moved=true;
+  if(Math.abs(dx)+Math.abs(dy)>1)drag.moved=true;
   if(drag.moved){img.style.left=drag.left+dx+"px";img.style.top=drag.top+dy+"px";}
  });
  const finish=event=>{
   if(!drag)return;
-  if(!drag.moved){item.shrink*=event.altKey?1.05:.95;}
+  if(!drag.moved){if(event.shiftKey)item.rotationAdjust+=5;else item.shrink*=event.altKey?1.05:.95;}
   else{
-   const n=Math.min(targetCount(),loaded.length),ss=slots(n);
-   const cx=(parseFloat(img.style.left)||0)+(parseFloat(img.style.width)||0)/2;
-   const cy=(parseFloat(img.style.top)||0)+(parseFloat(img.style.height)||0)/2;
-   let target=0,best=Infinity;
-   ss.forEach((slot,index)=>{const dx=cx-(slot.x+slot.w/2),dy=cy-(slot.y+slot.h/2),distance=dx*dx+dy*dy;if(distance<best){best=distance;target=index;}});
-   const from=loaded.indexOf(item);
-   if(from>=0&&target!==from)[loaded[from],loaded[target]]=[loaded[target],loaded[from]];
+   // Keep a gentle per-image nudge when the layout runs again or the viewport changes.
+   item.offsetX+=((parseFloat(img.style.left)||0)-drag.left);
+   item.offsetY+=((parseFloat(img.style.top)||0)-drag.top);
   }
   drag=null;img.style.cursor="grab";
-  // Re-run the viewport layout after either interaction so the whole composition responds.
+  // Re-run the viewport layout after either interaction while preserving drag nudges.
   layout();
  };
  img.addEventListener("pointerup",finish);
@@ -78,7 +74,7 @@ function place(item,slot){const img=item.img,iw=img.naturalWidth,ih=img.naturalH
  // Center the rotated visible-pixel bounds in the slot; fit guarantees they cannot cross its edges.
  const left=tx-(Math.min(...z.xs)+Math.max(...z.xs))*z.scale/2-iw*z.scale/2;
  const top=ty-(Math.min(...z.ys)+Math.max(...z.ys))*z.scale/2-ih*z.scale/2;
- img.style.width=iw*z.scale+"px";img.style.height=ih*z.scale+"px";img.style.left=left+"px";img.style.top=top+"px";item.rotation=z.deg;setTransform(item);}
+ img.style.width=iw*z.scale+"px";img.style.height=ih*z.scale+"px";img.style.left=(left+item.offsetX)+"px";img.style.top=(top+item.offsetY)+"px";item.rotation=z.deg;setTransform(item);}
 function layout(){const n=Math.min(targetCount(),loaded.length),ss=slots(n);loaded.forEach((item,i)=>{item.img.style.display=i<n?"block":"none";if(i<n)place(item,ss[i]);});}
 async function start(){try{
  const endpoint="https://api.are.na/v3/channels/"+encodeURIComponent(channelSlug)+"/contents?per=100",response=await fetch(endpoint,{headers:{Accept:"application/json"},cache:"no-store"});if(!response.ok)throw new Error("Are.na returned "+response.status);
@@ -87,7 +83,7 @@ async function start(){try{
  const randomized=blocks.slice();
  for(let i=randomized.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[randomized[i],randomized[j]]=[randomized[j],randomized[i]];}
  const selected=randomized.slice(0,6);
- const items=await Promise.all(selected.map(block=>new Promise(resolve=>{const img=new Image();img.alt="";img.onload=async()=>{const item={img:img,metrics:await inspect(img,block.id),shrink:1,rotation:0};addImageControls(item);resolve(item);};img.onerror=()=>resolve(null);img.src=urlOf(block);})));loaded.push(...items.filter(Boolean));loaded.forEach(item=>root.appendChild(item.img));layout();
+ const items=await Promise.all(selected.map(block=>new Promise(resolve=>{const img=new Image();img.alt="";img.onload=async()=>{const item={img:img,metrics:await inspect(img,block.id),shrink:1,rotation:0,rotationAdjust:0,offsetX:0,offsetY:0};addImageControls(item);resolve(item);};img.onerror=()=>resolve(null);img.src=urlOf(block);})));loaded.push(...items.filter(Boolean));loaded.forEach(item=>root.appendChild(item.img));layout();
  }catch(error){console.error("Could not load the Are.na channel:",error);}}
 addEventListener("resize",layout,{passive:true});start();
 </script></body></html>
