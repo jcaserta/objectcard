@@ -82,7 +82,11 @@ function place(item,slot){const img=item.img,iw=img.naturalWidth,ih=img.naturalH
 function layout(){const n=Math.min(targetCount(),loaded.length),ss=slots(n);loaded.forEach((item,i)=>{item.img.style.display=i<n?"block":"none";if(i<n)place(item,ss[i]);});}
 async function start(){try{
  const endpoint="https://api.are.na/v3/channels/"+encodeURIComponent(channelSlug)+"/contents?per=100",response=await fetch(endpoint,{headers:{Accept:"application/json"},cache:"no-store"});if(!response.ok)throw new Error("Are.na returned "+response.status);
- const result=await response.json(),blocks=(result.data||result.contents||[]).filter(b=>b.type==="Image"&&urlOf(b)).sort((a,b)=>(a.connection?.position||0)-(b.connection?.position||0)),selected=blocks.slice(0,6);
+ const result=await response.json(),blocks=(result.data||result.contents||[]).filter(b=>b.type==="Image"&&urlOf(b)).sort((a,b)=>(a.connection?.position||0)-(b.connection?.position||0));
+ // Shuffle before choosing so larger channels produce a different set on each load.
+ const randomized=blocks.slice();
+ for(let i=randomized.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[randomized[i],randomized[j]]=[randomized[j],randomized[i]];}
+ const selected=randomized.slice(0,6);
  const items=await Promise.all(selected.map(block=>new Promise(resolve=>{const img=new Image();img.alt="";img.onload=async()=>{const item={img:img,metrics:await inspect(img,block.id),shrink:1,rotation:0};addImageControls(item);resolve(item);};img.onerror=()=>resolve(null);img.src=urlOf(block);})));loaded.push(...items.filter(Boolean));loaded.forEach(item=>root.appendChild(item.img));layout();
  }catch(error){console.error("Could not load the Are.na channel:",error);}}
 addEventListener("resize",layout,{passive:true});start();
