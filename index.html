@@ -4,6 +4,12 @@
 *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#fff}
 .composition{position:relative;width:100vw;height:100vh;height:100svh;overflow:hidden;background:#fff}
 .composition img{position:absolute;display:block;max-width:none;object-fit:contain;transform-origin:center;mix-blend-mode:multiply;will-change:left,top,width,height,transform;cursor:grab;touch-action:none;user-select:none;-webkit-user-drag:none}.composition img:active{cursor:grabbing}
+@page{size:auto;margin:.25in}
+@media print{
+ html,body{width:100%;height:100%;overflow:hidden;background:#fff}
+ .composition{width:100%;height:100%;overflow:hidden;break-inside:avoid;page-break-inside:avoid}
+ .composition img{position:relative!important;left:auto!important;top:auto!important;width:auto!important;height:auto!important;max-width:none;max-height:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
 </style></head><body><main class="composition" aria-label="A responsive image composition"></main>
 <script>
 // Change this slug, or pass ?channel=another-channel in the URL.
@@ -29,13 +35,14 @@ function inspect(img,id){return new Promise(resolve=>{
  }catch(_){resolve(fallback);}
 });}
 function urlOf(block){const image=block.image||{},medium=image.medium||{};return medium.src_2x||medium.src||(image.large&&image.large.src)||image.src||(block.source&&block.source.url)||null;}
-function targetCount(){const w=innerWidth,h=innerHeight;if(w<560||h<430)return 2;if(w<900||h<620)return 3;if(w<1450||h<820)return 4;if(w<2000||h<1050)return 5;return 6;}
-function slots(n){const wide=innerWidth>=innerHeight*1.05,W=innerWidth,H=innerHeight,g=Math.max(8,Math.min(W,H)*.012),pad=g,s=(x,y,w,h)=>({x:x*W+pad,y:y*H+pad,w:w*W-2*pad,h:h*H-2*pad});
+let printImageCount=null,lastScreenCount=0;
+function targetCount(){if(printImageCount!==null)return Math.min(printImageCount,loaded.length);const bounds=root.getBoundingClientRect(),w=bounds.width,h=bounds.height;if(w<560||h<430)return 2;if(w<900||h<620)return 3;if(w<1450||h<820)return 4;if(w<2000||h<1050)return 5;return 6;}
+function slots(n){const bounds=root.getBoundingClientRect(),W=bounds.width,H=bounds.height,wide=W>=H*1.05,g=Math.max(8,Math.min(W,H)*.012),pad=g,s=(x,y,w,h)=>({x:x*W+pad,y:y*H+pad,w:w*W-2*pad,h:h*H-2*pad});
  if(n===2)return wide?[s(0,.02,.5,.96),s(.5,.02,.5,.96)]:[s(.03,0,.94,.5),s(.03,.5,.94,.5)];
- if(n===3)return wide?[s(0,.03,1/3,.94),s(1/3,.03,1/3,.94),s(2/3,.03,1/3,.94)]:[s(0,0,.5,.5),s(.5,0,.5,.5),s(.25,.5,.5,.5)];
+ if(n===3)return wide?[s(0,.03,1/3,.94),s(1/3,.03,1/3,.94),s(2/3,.03,1/3,.94)]:[s(0,0,1,.333),s(0,.333,1,.334),s(0,.667,1,.333)];
  if(n===4)return[s(0,0,.5,.5),s(.5,0,.5,.5),s(0,.5,.5,.5),s(.5,.5,.5,.5)];
- if(n===5)return[s(0,0,1/3,.5),s(1/3,0,1/3,.5),s(2/3,0,1/3,.5),s(1/6,.5,1/3,.5),s(.5,.5,1/3,.5)];
- return[s(0,0,1/3,.5),s(1/3,0,1/3,.5),s(2/3,0,1/3,.5),s(0,.5,1/3,.5),s(1/3,.5,1/3,.5),s(2/3,.5,1/3,.5)];}
+ if(n===5)return wide?[s(0,0,1/3,.5),s(1/3,0,1/3,.5),s(2/3,0,1/3,.5),s(1/6,.5,1/3,.5),s(.5,.5,1/3,.5)]:[s(0,0,.5,1/3),s(.5,0,.5,1/3),s(0,1/3,.5,1/3),s(.5,1/3,.5,1/3),s(.25,2/3,.5,1/3)];
+ return wide?[s(0,0,1/3,.5),s(1/3,0,1/3,.5),s(2/3,0,1/3,.5),s(0,.5,1/3,.5),s(1/3,.5,1/3,.5),s(2/3,.5,1/3,.5)]:[s(0,0,.5,1/3),s(.5,0,.5,1/3),s(0,1/3,.5,1/3),s(.5,1/3,.5,1/3),s(0,2/3,.5,1/3),s(.5,2/3,.5,1/3)];}
 function rotate(x,y,a){const c=Math.cos(a),s=Math.sin(a);return[x*c-y*s,x*s+y*c];}
 function setTransform(item){item.img.style.transform="rotate("+(item.rotation+item.rotationAdjust)+"deg) scale("+item.shrink+")";}
 function addImageControls(item){
@@ -58,8 +65,9 @@ function addImageControls(item){
   if(!drag.moved){if(event.shiftKey)item.rotationAdjust+=5;else item.shrink*=event.altKey?1.05:.95;}
   else{
    // Keep a gentle per-image nudge when the layout runs again or the viewport changes.
-   item.offsetX+=((parseFloat(img.style.left)||0)-drag.left);
-   item.offsetY+=((parseFloat(img.style.top)||0)-drag.top);
+   const bounds=root.getBoundingClientRect();
+   item.offsetX+=((parseFloat(img.style.left)||0)-drag.left)/bounds.width;
+   item.offsetY+=((parseFloat(img.style.top)||0)-drag.top)/bounds.height;
   }
   drag=null;img.style.cursor="grab";
   // Re-run the viewport layout after either interaction while preserving drag nudges.
@@ -68,14 +76,45 @@ function addImageControls(item){
  img.addEventListener("pointerup",finish);
  img.addEventListener("pointercancel",()=>{drag=null;img.style.cursor="grab";});
 }
-function place(item,slot){const img=item.img,iw=img.naturalWidth,ih=img.naturalHeight,b=item.metrics.box,angles=[0,-6,6,-12,12,90,-90,180];let best=null;
- for(const deg of angles){const a=deg*Math.PI/180,corners=[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].map(p=>rotate((p[0]-.5)*iw,(p[1]-.5)*ih,a)),xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]),bw=Math.max(...xs)-Math.min(...xs),bh=Math.max(...ys)-Math.min(...ys),scale=Math.min(slot.w*.94/bw,slot.h*.94/bh),fill=(bw*scale/slot.w)*(bh*scale/slot.h),score=fill-Math.abs(deg)*.00015;if(!best||score>best.score)best={deg,a,xs,ys,bw,bh,scale,score};}
- const z=best,tx=slot.x+slot.w/2,ty=slot.y+slot.h/2;
- // Center the rotated visible-pixel bounds in the slot; fit guarantees they cannot cross its edges.
+function place(item,slot,keepScreenRotation=false){const img=item.img,iw=img.naturalWidth,ih=img.naturalHeight,b=item.metrics.box,choices=keepScreenRotation?[item.rotation]:[0,-6,6,-12,12,90,-90,180];let best=null;
+ for(const baseDeg of choices){const angle=baseDeg+item.rotationAdjust,a=angle*Math.PI/180,corners=[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].map(p=>rotate((p[0]-.5)*iw,(p[1]-.5)*ih,a)),xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]),bw=Math.max(...xs)-Math.min(...xs),bh=Math.max(...ys)-Math.min(...ys),scale=Math.min(slot.w*.94/bw,slot.h*.94/bh),fill=(bw*scale/slot.w)*(bh*scale/slot.h),score=fill-Math.abs(baseDeg)*.00015;if(!best||score>best.score)best={baseDeg,a,xs,ys,bw,bh,scale,score};}
+ const z=best,bounds=root.getBoundingClientRect(),tx=slot.x+slot.w/2,ty=slot.y+slot.h/2;
  const left=tx-(Math.min(...z.xs)+Math.max(...z.xs))*z.scale/2-iw*z.scale/2;
  const top=ty-(Math.min(...z.ys)+Math.max(...z.ys))*z.scale/2-ih*z.scale/2;
- img.style.width=iw*z.scale+"px";img.style.height=ih*z.scale+"px";img.style.left=(left+item.offsetX)+"px";img.style.top=(top+item.offsetY)+"px";item.rotation=z.deg;setTransform(item);}
-function layout(){const n=Math.min(targetCount(),loaded.length),ss=slots(n);loaded.forEach((item,i)=>{item.img.style.display=i<n?"block":"none";if(i<n)place(item,ss[i]);});}
+ img.style.width=iw*z.scale+"px";img.style.height=ih*z.scale+"px";img.style.left=(left+item.offsetX*bounds.width)+"px";img.style.top=(top+item.offsetY*bounds.height)+"px";if(!keepScreenRotation)item.rotation=z.baseDeg;setTransform(item);}
+
+function layoutForPaper(n){
+ const landscape=matchMedia("print and (orientation: landscape)").matches;
+ let columns=1,rows=n;
+ if(n===2&&landscape){columns=2;rows=1;}
+ else if(n===3&&landscape){columns=3;rows=1;}
+ else if(n===4){columns=2;rows=2;}
+ else if(n===5){columns=landscape?6:2;rows=landscape?2:3;}
+ else if(n>=6){columns=landscape?3:2;rows=landscape?2:3;}
+ root.style.display="grid";root.style.gridTemplateColumns="repeat("+columns+",minmax(0,1fr))";root.style.gridTemplateRows="repeat("+rows+",minmax(0,1fr))";root.style.gap="1.5%";root.style.padding="1.5%";root.style.alignItems="center";root.style.justifyItems="center";
+ loaded.forEach((item,i)=>{
+  const img=item.img;img.style.display=i<n?"block":"none";if(i>=n)return;
+  const iw=img.naturalWidth,ih=img.naturalHeight,angle=(item.rotation+item.rotationAdjust)*Math.PI/180,b=item.metrics.box;
+  const corners=[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].map(p=>rotate((p[0]-.5)*iw,(p[1]-.5)*ih,angle));
+  const bw=Math.max(...corners.map(p=>p[0]))-Math.min(...corners.map(p=>p[0])),bh=Math.max(...corners.map(p=>p[1]))-Math.min(...corners.map(p=>p[1]));
+  let slotWidth=1;
+  if(n===5&&landscape){const starts=[1,3,5,2,4];img.style.gridColumn=starts[i]+" / span 2";img.style.gridRow=(i<3?1:2)+"";}
+  else if(n===5&&!landscape&&i===4){img.style.gridColumn="1 / span 2";img.style.gridRow="3";slotWidth=.5;}
+  else if(n===5){img.style.gridRow=(Math.floor(i/2)+1)+"";img.style.gridColumn=(i%2+1)+"";}
+  else if(n===6&&!landscape){img.style.gridRow=(Math.floor(i/2)+1)+"";img.style.gridColumn=(i%2+1)+"";}
+  else if(n===6&&landscape){img.style.gridRow=(Math.floor(i/3)+1)+"";img.style.gridColumn=(i%3+1)+"";}
+  else{img.style.gridRow="";img.style.gridColumn="";}
+  img.style.position="relative";img.style.left="auto";img.style.top="auto";img.style.width=(slotWidth*100)+"%";img.style.height="auto";
+  img.style.maxWidth=(iw/bw*.94*slotWidth*100)+"%";img.style.maxHeight=(ih/bh*.94*100)+"%";img.style.justifySelf="center";img.style.alignSelf="center";setTransform(item);
+ });
+}
+function layout(){
+ const n=Math.min(targetCount(),loaded.length);
+ if(printImageCount!==null){layoutForPaper(n);return;}
+ root.style.display="";root.style.gridTemplateColumns="";root.style.gridTemplateRows="";root.style.gap="";root.style.padding="";root.style.alignItems="";root.style.justifyItems="";
+ const ss=slots(n);loaded.forEach((item,i)=>{const img=item.img;img.style.display=i<n?"block":"none";if(i<n){img.style.position="";img.style.maxWidth="none";img.style.maxHeight="none";img.style.justifySelf="";img.style.alignSelf="";img.style.gridRow="";img.style.gridColumn="";place(item,ss[i]);}});
+ lastScreenCount=n;
+}
 async function start(){try{
  const endpoint="https://api.are.na/v3/channels/"+encodeURIComponent(channelSlug)+"/contents?per=100",response=await fetch(endpoint,{headers:{Accept:"application/json"},cache:"no-store"});if(!response.ok)throw new Error("Are.na returned "+response.status);
  const result=await response.json(),blocks=(result.data||result.contents||[]).filter(b=>b.type==="Image"&&urlOf(b)).sort((a,b)=>(a.connection?.position||0)-(b.connection?.position||0));
@@ -85,5 +124,9 @@ async function start(){try{
  const selected=randomized.slice(0,6);
  const items=await Promise.all(selected.map(block=>new Promise(resolve=>{const img=new Image();img.alt="";img.onload=async()=>{const item={img:img,metrics:await inspect(img,block.id),shrink:1,rotation:0,rotationAdjust:0,offsetX:0,offsetY:0};addImageControls(item);resolve(item);};img.onerror=()=>resolve(null);img.src=urlOf(block);})));loaded.push(...items.filter(Boolean));loaded.forEach(item=>root.appendChild(item.img));layout();
  }catch(error){console.error("Could not load the Are.na channel:",error);}}
-addEventListener("resize",layout,{passive:true});start();
+addEventListener("resize",layout,{passive:true});
+addEventListener("beforeprint",()=>{if(printImageCount===null)printImageCount=lastScreenCount||Math.min(targetCount(),loaded.length);layout();});
+matchMedia("print").addEventListener("change",event=>{if(event.matches){if(printImageCount===null)printImageCount=lastScreenCount||Math.min(targetCount(),loaded.length);layout();}});
+addEventListener("afterprint",()=>{printImageCount=null;layout();});
+start();
 </script></body></html>
