@@ -46,11 +46,11 @@ function slots(n){const bounds=root.getBoundingClientRect(),W=bounds.width,H=bou
 function rotate(x,y,a){const c=Math.cos(a),s=Math.sin(a);return[x*c-y*s,x*s+y*c];}
 function setTransform(item){item.img.style.transform="rotate("+(item.rotation+item.rotationAdjust)+"deg) scale("+item.shrink+")";}
 function addImageControls(item){
- const img=item.img;let drag=null;
+ const img=item.img;let drag=null,suppressClick=false;
  img.addEventListener("dragstart",event=>event.preventDefault());
  img.addEventListener("pointerdown",event=>{
   if(event.button!==undefined&&event.button!==0)return;
-  event.preventDefault();img.setPointerCapture(event.pointerId);
+  suppressClick=false;img.setPointerCapture(event.pointerId);
   drag={x:event.clientX,y:event.clientY,left:parseFloat(img.style.left)||0,top:parseFloat(img.style.top)||0,moved:false};
   img.style.cursor="grabbing";
  });
@@ -60,21 +60,26 @@ function addImageControls(item){
   if(Math.abs(dx)+Math.abs(dy)>1)drag.moved=true;
   if(drag.moved){img.style.left=drag.left+dx+"px";img.style.top=drag.top+dy+"px";}
  });
- const finish=event=>{
+ img.addEventListener("pointerup",()=>{
   if(!drag)return;
-  if(!drag.moved){if(event.shiftKey)item.rotationAdjust+=5;else item.shrink*=event.altKey?1.05:.95;}
-  else{
-   // Keep a gentle per-image nudge when the layout runs again or the viewport changes.
+  const moved=drag.moved;
+  if(moved){
    const bounds=root.getBoundingClientRect();
    item.offsetX+=((parseFloat(img.style.left)||0)-drag.left)/bounds.width;
    item.offsetY+=((parseFloat(img.style.top)||0)-drag.top)/bounds.height;
+   suppressClick=true;
   }
   drag=null;img.style.cursor="grab";
-  // Re-run the viewport layout after either interaction while preserving drag nudges.
+  if(moved)layout();
+ });
+ img.addEventListener("pointercancel",()=>{drag=null;img.style.cursor="grab";suppressClick=false;});
+ img.addEventListener("click",event=>{
+  if(suppressClick){suppressClick=false;event.preventDefault();return;}
+  if(event.shiftKey)item.rotationAdjust+=5;
+  else if(event.altKey)item.shrink*=1.05;
+  else item.shrink*=.95;
   layout();
- };
- img.addEventListener("pointerup",finish);
- img.addEventListener("pointercancel",()=>{drag=null;img.style.cursor="grab";});
+ });
 }
 function place(item,slot,keepScreenRotation=false){const img=item.img,iw=img.naturalWidth,ih=img.naturalHeight,b=item.metrics.box,choices=keepScreenRotation?[item.rotation]:[0,-6,6,-12,12,90,-90,180];let best=null;
  for(const baseDeg of choices){const angle=baseDeg+item.rotationAdjust,a=angle*Math.PI/180,corners=[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].map(p=>rotate((p[0]-.5)*iw,(p[1]-.5)*ih,a)),xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]),bw=Math.max(...xs)-Math.min(...xs),bh=Math.max(...ys)-Math.min(...ys),scale=Math.min(slot.w*.94/bw,slot.h*.94/bh),fill=(bw*scale/slot.w)*(bh*scale/slot.h),score=fill-Math.abs(baseDeg)*.00015;if(!best||score>best.score)best={baseDeg,a,xs,ys,bw,bh,scale,score};}
