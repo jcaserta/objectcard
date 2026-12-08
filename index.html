@@ -46,11 +46,11 @@ function slots(n){const bounds=root.getBoundingClientRect(),W=bounds.width,H=bou
 function rotate(x,y,a){const c=Math.cos(a),s=Math.sin(a);return[x*c-y*s,x*s+y*c];}
 function setTransform(item){item.img.style.transform="rotate("+(item.rotation+item.rotationAdjust)+"deg) scale("+item.shrink+")";}
 function addImageControls(item){
- const img=item.img;let drag=null,suppressClick=false;
+ const img=item.img;let drag=null,suppressClick=false,pointerModifiers=null;
  img.addEventListener("dragstart",event=>event.preventDefault());
  img.addEventListener("pointerdown",event=>{
   if(event.button!==undefined&&event.button!==0)return;
-  suppressClick=false;img.setPointerCapture(event.pointerId);
+  suppressClick=false;pointerModifiers={shift:event.shiftKey,alt:event.altKey,ctrl:event.ctrlKey,meta:event.metaKey};img.setPointerCapture(event.pointerId);
   drag={x:event.clientX,y:event.clientY,left:parseFloat(img.style.left)||0,top:parseFloat(img.style.top)||0,moved:false};
   img.style.cursor="grabbing";
  });
@@ -67,26 +67,38 @@ function addImageControls(item){
    const bounds=root.getBoundingClientRect();
    item.offsetX+=((parseFloat(img.style.left)||0)-drag.left)/bounds.width;
    item.offsetY+=((parseFloat(img.style.top)||0)-drag.top)/bounds.height;
-   suppressClick=true;
+   suppressClick=true;pointerModifiers=null;
   }
   drag=null;img.style.cursor="grab";
   if(moved)layout();
  });
- img.addEventListener("pointercancel",()=>{drag=null;img.style.cursor="grab";suppressClick=false;});
+ img.addEventListener("pointercancel",()=>{drag=null;pointerModifiers=null;img.style.cursor="grab";suppressClick=false;});
  img.addEventListener("click",event=>{
-  if(suppressClick){suppressClick=false;event.preventDefault();return;}
-  if(event.shiftKey)item.rotationAdjust+=5;
-  else if(event.altKey)item.shrink*=1.05;
-  else item.shrink*=.95;
+  if(suppressClick){suppressClick=false;pointerModifiers=null;event.preventDefault();return;}
+  const down=pointerModifiers||{};
+  pointerModifiers=null; // consume modifier state so it cannot leak into the next click
+  const shift=event.shiftKey||down.shift,alt=event.altKey||down.alt;
+  const otherModifier=event.ctrlKey||event.metaKey||down.ctrl||down.meta;
+  if(shift){
+   item.rotationAdjust+=5;
+   item.rotationLocked=true;
+   setTransform(item); // rotate in place; do not refit or resize the image
+   return;
+  }
+  if(alt)item.shrink*=1.05;
+  else if(!otherModifier)item.shrink*=.95;
+  else return;
   layout();
  });
 }
-function place(item,slot,keepScreenRotation=false){const img=item.img,iw=img.naturalWidth,ih=img.naturalHeight,b=item.metrics.box,choices=keepScreenRotation?[item.rotation]:[0,-6,6,-12,12,90,-90,180];let best=null;
+function place(item,slot,keepScreenRotation=false){const img=item.img,iw=img.naturalWidth,ih=img.naturalHeight,b=item.metrics.box,choices=(keepScreenRotation||item.rotationLocked)?[item.rotation]:[0,-6,6,-12,12,90,-90,180];let best=null;
  for(const baseDeg of choices){const angle=baseDeg+item.rotationAdjust,a=angle*Math.PI/180,corners=[[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].map(p=>rotate((p[0]-.5)*iw,(p[1]-.5)*ih,a)),xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]),bw=Math.max(...xs)-Math.min(...xs),bh=Math.max(...ys)-Math.min(...ys),scale=Math.min(slot.w*.94/bw,slot.h*.94/bh),fill=(bw*scale/slot.w)*(bh*scale/slot.h),score=fill-Math.abs(baseDeg)*.00015;if(!best||score>best.score)best={baseDeg,a,xs,ys,bw,bh,scale,score};}
  const z=best,bounds=root.getBoundingClientRect(),tx=slot.x+slot.w/2,ty=slot.y+slot.h/2;
- const left=tx-(Math.min(...z.xs)+Math.max(...z.xs))*z.scale/2-iw*z.scale/2;
- const top=ty-(Math.min(...z.ys)+Math.max(...z.ys))*z.scale/2-ih*z.scale/2;
- img.style.width=iw*z.scale+"px";img.style.height=ih*z.scale+"px";img.style.left=(left+item.offsetX*bounds.width)+"px";img.style.top=(top+item.offsetY*bounds.height)+"px";if(!keepScreenRotation)item.rotation=z.baseDeg;setTransform(item);}
+ const sameViewport=item.layoutWidth===bounds.width&&item.layoutHeight===bounds.height;
+ const scale=item.rotationLocked&&sameViewport&&Number.isFinite(item.layoutScale)?item.layoutScale:z.scale;
+ const left=tx-(Math.min(...z.xs)+Math.max(...z.xs))*scale/2-iw*scale/2;
+ const top=ty-(Math.min(...z.ys)+Math.max(...z.ys))*scale/2-ih*scale/2;
+ img.style.width=iw*scale+"px";img.style.height=ih*scale+"px";img.style.left=(left+item.offsetX*bounds.width)+"px";img.style.top=(top+item.offsetY*bounds.height)+"px";item.layoutScale=scale;item.layoutWidth=bounds.width;item.layoutHeight=bounds.height;if(!keepScreenRotation&&!item.rotationLocked)item.rotation=z.baseDeg;setTransform(item);}
 
 function layoutForPaper(n){
  const landscape=matchMedia("print and (orientation: landscape)").matches;
